@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Random Chat – Glow UI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@300;400;600;700&display=swap" rel="stylesheet">
+  <script defer src="/socket.io/socket.io.js"></script>
+  <style>
+    :root{
+      --bg1:#0f0f12; --bg2:#1a1b22; --card:#0f1117aa; --accent:#7c4dff; --accent2:#00d4ff;
+      --text:#e6e8ee; --muted:#a7adbb; --bubbleMe:#2b2f3a; --bubbleYou:#171a22;
+      --shadow: 0 10px 30px rgba(0,0,0,.35);
+      --glass: rgba(255,255,255,.06);
+    } 
+    *{ box-sizing: border-box; }
+    body{
+      margin:0; font-family:"Noto Sans Thai", system-ui, sans-serif; color:var(--text);
+      min-height:100svh; background: radial-gradient(1000px 600px at 80% -10%, #2a1b68 0%, transparent 60%),
+                        radial-gradient(800px 500px at -10% 20%, #05324a 0%, transparent 60%),
+                        linear-gradient(180deg, var(--bg1), var(--bg2));
+      overflow:hidden;
+    }
+    /* เอฟเฟกต์แสงนีออนเบา ๆ ด้านหลังการ์ด */
+    .glow{
+      position: fixed; inset: 0; pointer-events:none; filter: blur(80px); opacity:.35;
+      background: radial-gradient(700px 350px at 30% 10%, var(--accent) 0%, transparent 60%),
+                  radial-gradient(600px 320px at 70% 90%, var(--accent2) 0%, transparent 60%);
+      z-index:0;
+    }
+
+    .wrap{ position:relative; z-index:1; display:grid; place-items:center; min-height:100svh; padding:24px; }
+
+    .card{
+      width:min(920px, 100%); height:min(90svh, 820px);
+      backdrop-filter: blur(14px) saturate(120%);
+      background: linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.03));
+      border:1px solid rgba(255,255,255,.12);
+      border-radius:24px; box-shadow: var(--shadow);
+      display:grid; grid-template-rows:auto 1fr auto; overflow:hidden; position:relative;
+      animation: pop .5s ease both;
+    }
+    @keyframes pop{ from{ transform: translateY(8px) scale(.98); opacity:0 } to{ transform:none; opacity:1 } }
+
+    .header{
+      display:flex; gap:12px; align-items:center; padding:16px 20px; border-bottom:1px solid rgba(255,255,255,.08);
+    }
+    .badge{ font-weight:700; font-size:14px; padding:6px 12px; border-radius:999px; background:linear-gradient(90deg,var(--accent),var(--accent2)); box-shadow: 0 8px 24px rgba(124,77,255,.4); }
+    .status{ margin-left:auto; font-size:14px; color:var(--muted); display:flex; align-items:center; gap:8px; }
+    .dot{ width:8px; height:8px; border-radius:50%; background:#f5a524; box-shadow:0 0 12px #f5a524; display:inline-block; animation: pulse 1.2s infinite; }
+    @keyframes pulse { 0%,100%{ transform:scale(1) } 50%{ transform:scale(1.4) } }
+
+    .chat{
+      padding:20px; overflow:auto; scroll-behavior:smooth; background: linear-gradient(180deg, transparent, rgba(0,0,0,.06));
+    }
+
+    .row{ display:flex; gap:10px; margin:10px 0; align-items:flex-end; }
+    .bubble{
+      max-width:70%; padding:12px 14px; border-radius:16px; line-height:1.5; position:relative; box-shadow: var(--shadow);
+      border:1px solid rgba(255,255,255,.06);
+    }
+    .me{ background: linear-gradient(180deg, #2f3646, #222735); align-self:flex-end; }
+    .you{ background: linear-gradient(180deg, #151823, #0e1118); }
+    .time{ font-size:11px; color:var(--muted); margin-top:4px; }
+
+    .typing{ display:inline-block; min-width:32px; }
+    .typing span{ display:inline-block; width:6px; height:6px; border-radius:50%; background:#cbd5e1; margin:0 2px; animation: bounce .9s infinite; box-shadow: 0 4px 12px rgba(0,0,0,.25); }
+    .typing span:nth-child(2){ animation-delay:.12s }
+    .typing span:nth-child(3){ animation-delay:.24s }
+    @keyframes bounce{ 0%,80%,100%{ transform:translateY(0) } 40%{ transform:translateY(-6px) } }
+
+    .inputBar{
+      display:flex; gap:10px; padding:14px; border-top:1px solid rgba(255,255,255,.08);
+      background: linear-gradient(0deg, rgba(0,0,0,.18), rgba(0,0,0,.04));
+    }
+    .box{
+      flex:1; display:flex; align-items:center; gap:10px; padding:10px 12px; border:1px solid rgba(255,255,255,.12);
+      background:var(--glass); border-radius:14px; box-shadow: var(--shadow);
+    }
+    input[type="text"]{
+      flex:1; background:transparent; border:none; outline:none; color:var(--text); font-size:15px;
+    }
+    .btn{
+      border:none; outline:none; border-radius:12px; padding:10px 14px; font-weight:700; color:white; cursor:pointer;
+      background: linear-gradient(90deg, var(--accent), var(--accent2));
+      box-shadow: 0 10px 24px rgba(124,77,255,.35), 0 2px 10px rgba(0,212,255,.25);
+      transition: transform .12s ease, filter .12s ease; user-select:none;
+    }
+    .btn:hover{ transform: translateY(-1px) }
+    .btn:active{ transform: translateY(0) scale(.98) }
+
+    .toolbar{ display:flex; gap:8px; }
+    .ghost{ background:transparent; border:1px solid rgba(255,255,255,.18); box-shadow: var(--shadow); color:var(--text); }
+
+    /* ปรับสำหรับมือถือ */
+    @media (max-width:600px){
+      .bubble{ max-width:82%; }
+      .header{ padding:12px 14px }
+      .inputBar{ padding:10px }
+    }
+  </style>
+</head>
+<body>
+  <div class="glow"></div>
+  <div class="wrap">
+    <div class="card">
+      <div class="header">
+        <div class="badge">Random Chat</div>
+        <div class="toolbar">
+          <button class="btn ghost" id="startBtn">เริ่มจับคู่</button>
+          <button class="btn ghost" id="nextBtn">สุ่มใหม่</button>
+          <button class="btn ghost" id="clearBtn">ล้างหน้าจอ</button>
+        </div>
+        <div class="status" id="status"><span class="dot"></span> ยังไม่เชื่อมต่อ</div>
+      </div>
+
+      <div class="chat" id="chat"></div>
+
+      <div class="inputBar">
+        <div class="box">
+          <input type="text" id="msg" placeholder="พิมพ์ข้อความ... กด Enter เพื่อส่ง" autocomplete="off" />
+        </div>
+        <button class="btn" id="sendBtn">ส่ง</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const chat = document.getElementById('chat');
+    const msg = document.getElementById('msg');
+    const sendBtn = document.getElementById('sendBtn');
+    const startBtn = document.getElementById('startBtn');
+    const nextBtn = document.getElementById('nextBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const statusEl = document.getElementById('status');
+
+    const socket = io();
+
+    function fmt(ts){
+      const d = new Date(ts); const hh = d.getHours().toString().padStart(2,'0'); const mm = d.getMinutes().toString().padStart(2,'0');
+      return `${hh}:${mm}`;
+    }
+
+    function addBubble(text, mine=false, ts=Date.now()){
+      const row = document.createElement('div'); row.className='row'; row.style.justifyContent = mine ? 'flex-end' : 'flex-start';
+      const bubble = document.createElement('div'); bubble.className = `bubble ${mine? 'me':'you'}`; bubble.innerHTML = `${text.replace(/\n/g,'<br>')}<div class="time">${fmt(ts)}</div>`;
+      row.appendChild(bubble); chat.appendChild(row); chat.scrollTop = chat.scrollHeight;
+      // เอฟเฟกต์โผล่
+      bubble.animate([{ transform:'translateY(6px) scale(.98)', opacity:.0 }, { transform:'none', opacity:1 }], { duration:160, easing:'ease-out' });
+    }
+
+    // typing indicator
+    let typingEl = null; let typingTimer = null;
+    function showTyping(){
+      if (typingEl) return; // มีอยู่แล้ว
+      const row = document.createElement('div'); row.className='row';
+      const bubble = document.createElement('div'); bubble.className='bubble you';
+      bubble.innerHTML = `<span class="typing"><span></span><span></span><span></span></span>`;
+      row.appendChild(bubble); chat.appendChild(row); chat.scrollTop = chat.scrollHeight; typingEl = row;
+    }
+    function hideTyping(){ if(!typingEl) return; typingEl.remove(); typingEl=null; }
+
+    // UI events
+    function send(){
+      const text = msg.value.trim(); if(!text) return;
+      socket.emit('message', text); addBubble(escapeHtml(text), true);
+      msg.value='';
+    }
+
+    sendBtn.onclick = send;
+    msg.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); send(); }});
+    msg.addEventListener('input', ()=>{ socket.emit('typing', msg.value.length>0); });
+
+    startBtn.onclick = ()=> socket.emit('find');
+    nextBtn.onclick = ()=> socket.emit('next');
+    clearBtn.onclick = ()=> { chat.innerHTML=''; };
+
+    // Socket events
+    socket.on('connect', ()=>{ setStatus('เชื่อมต่อแล้ว • คลิก "เริ่มจับคู่"'); });
+    socket.on('waiting', ()=> setStatus('กำลังรอคู่คุย...'));
+    socket.on('matched', ()=>{
+      setStatus('เจอคู่คุยแล้ว! ✨');
+      glowPing();
+    });
+    socket.on('message', ({id,text,ts})=>{
+      hideTyping();
+      const mine = id === socket.id;
+      if(!mine) addBubble(escapeHtml(text), false, ts);
+    });
+    socket.on('typing', ({isTyping})=>{ isTyping ? showTyping() : hideTyping(); });
+    socket.on('partner_left', ()=>{ hideTyping(); setStatus('คู่คุยออกจากห้องแล้ว • กด "สุ่มใหม่"'); });
+
+    function setStatus(t){ statusEl.innerHTML = `<span class="dot"></span> ${t}`; }
+
+    // เอฟเฟกต์ไฟกระพริบรอบการ์ดเมื่อ match
+    function glowPing(){
+      const card = document.querySelector('.card');
+      card.animate([
+        { boxShadow: '0 10px 30px rgba(0,0,0,.35), 0 0 0 0 rgba(124,77,255,.0)' },
+        { boxShadow: '0 10px 30px rgba(0,0,0,.35), 0 0 48px 12px rgba(124,77,255,.45)' },
+        { boxShadow: '0 10px 30px rgba(0,0,0,.35), 0 0 0 0 rgba(124,77,255,.0)' },
+      ], { duration: 900, easing:'ease-out' });
+    }
+
+    // กัน XSS แบบง่าย ๆ สำหรับตัวอย่าง
+    function escapeHtml(str){
+      return str.replace(/[&<>"] /g, s=> ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',' ':'&nbsp;'}[s] || s))
+                .replace(/\"/g,'&quot;');
+                
+    }
+  
+  </script>
+  <div class="header">
+  <div class="badge">Random Chat</div>
+
+  <!-- โชว์คู่คุย -->
+  <div id="partnerInfo" style="display:flex;align-items:center;gap:6px;margin-left:10px;">
+    <div id="partnerAvatar" style="width:32px;height:32px;border-radius:50%;background:#444;display:flex;align-items:center;justify-content:center;font-size:16px;color:#fff;">👤</div>
+    <span id="partnerName" style="font-size:14px;color:var(--muted)">รอจับคู่...</span>
+  </div>
+
+  <div class="toolbar" style="margin-left:auto;display:flex;align-items:center;gap:12px;">
+    <!-- โปรไฟล์เรา -->
+    <div id="myInfo" style="display:flex;align-items:center;gap:6px;">
+      <div id="myAvatar" style="width:32px;height:32px;border-radius:50%;background:#555;display:flex;align-items:center;justify-content:center;font-size:16px;color:#fff;">👤</div>
+      <span id="myName" style="font-size:14px;font-weight:600;">ฉัน</span>
+    </div>
+    <button class="btn ghost" id="profileBtn">โปรไฟล์</button>
+    <button class="btn ghost" id="startBtn">เริ่มจับคู่</button>
+    <button class="btn ghost" id="nextBtn">สุ่มใหม่</button>
+    <button class="btn ghost" id="clearBtn">ล้างหน้าจอ</button>
+  </div>
+
+  <div class="status" id="status"><span class="dot"></span> ยังไม่เชื่อมต่อ</div>
+</div>
+
+<!-- Modal ตั้งค่าโปรไฟล์ -->
+<div id="profileModal" style="position:fixed;inset:0;background:#0008;display:flex;align-items:center;justify-content:center;z-index:20;backdrop-filter:blur(6px);">
+  <div style="background:#1e2028;padding:20px;border-radius:16px;width:280px;text-align:center;">
+    <h3 style="margin-top:0">ตั้งค่าโปรไฟล์</h3>
+    <input type="text" id="nameInput" placeholder="ชื่อเล่น" style="width:100%;padding:8px;margin:8px 0;border-radius:8px;border:none;">
+    <select id="avatarInput" style="width:100%;padding:8px;border-radius:8px;border:none;">
+      <option>👤</option><option>🦊</option><option>🐼</option><option>🐧</option><option>🦁</option><option>🐸</option>
+    </select>
+    <button class="btn" id="saveProfile" style="margin-top:12px;">บันทึก</button>
+  </div>
+</div>
+<script>
+  const profileBtn = document.getElementById('profileBtn');
+  const profileModal = document.getElementById('profileModal');
+  const saveProfile = document.getElementById('saveProfile');
+  const nameInput = document.getElementById('nameInput');
+  const avatarInput = document.getElementById('avatarInput');
+  const myName = document.getElementById('myName');
+  const myAvatar = document.getElementById('myAvatar');
+
+  // เปิด modal
+  profileBtn.onclick = () => {
+    profileModal.style.display = 'flex';
+    nameInput.value = myName.textContent; 
+    avatarInput.value = myAvatar.textContent;
+  };
+
+  // บันทึกโปรไฟล์
+  saveProfile.onclick = () => {
+    const name = nameInput.value.trim() || 'ฉัน';
+    const avatar = avatarInput.value;
+    myName.textContent = name;
+    myAvatar.textContent = avatar;
+    profileModal.style.display = 'none';
+  };
+
+  // ปิด modal เมื่อคลิกนอกกล่อง
+  profileModal.onclick = (e) => {
+    if(e.target === profileModal) profileModal.style.display = 'none';
+  };
+</script>
+
+</body>
+</html>
